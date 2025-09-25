@@ -284,9 +284,13 @@ def display_dashboard(dashboard: Dashboard):
     with col4:
         st.metric("現在ストリーク", f"{stats['current_streak']}日")
 
+    st.divider()
+
     # クイック追加セクション
     st.header("➕ クイック追加")
     display_quick_add_forms()
+
+    st.divider()
 
     # 今日のタスク一覧
     todays_tasks = dashboard.get_todays_tasks()

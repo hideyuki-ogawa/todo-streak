@@ -284,6 +284,10 @@ def display_dashboard(dashboard: Dashboard):
     with col4:
         st.metric("現在ストリーク", f"{stats['current_streak']}日")
 
+    # クイック追加セクション
+    st.header("➕ クイック追加")
+    display_quick_add_forms()
+
     # 今日のタスク一覧
     todays_tasks = dashboard.get_todays_tasks()
 
@@ -360,6 +364,81 @@ def display_dashboard_task(task: dict, dashboard: Dashboard):
                     st.rerun()
 
         st.divider()
+
+def display_quick_add_forms():
+    """ダッシュボード用クイック追加フォーム"""
+    # タスクタイプ選択
+    task_type = st.radio("タスクの種類", ["期限付きタスク", "定期タスク"], horizontal=True, key="quick_add_type")
+
+    if task_type == "期限付きタスク":
+        display_quick_add_task_form()
+    else:
+        display_quick_add_recurring_form()
+
+def display_quick_add_task_form():
+    """クイック期限付きタスク追加フォーム"""
+    with st.form("quick_add_task_form"):
+        col1, col2 = st.columns([3, 1])
+
+        with col1:
+            title = st.text_input("タスクタイトル", placeholder="例：資料作成", key="quick_task_title")
+
+        with col2:
+            priority = st.selectbox("優先度", [1, 2, 3], format_func=lambda x: ["低", "中", "高"][x-1], key="quick_task_priority")
+
+        col3, col4 = st.columns(2)
+        with col3:
+            due_date = st.date_input("期限日", value=date.today(), key="quick_task_due")
+
+        with col4:
+            description = st.text_input("説明（任意）", placeholder="詳細説明", key="quick_task_desc")
+
+        submitted = st.form_submit_button("📅 期限付きタスクを追加", type="primary")
+
+        if submitted:
+            if title:
+                task_ops = TaskOperations()
+                task_id = task_ops.create_task(title, description, due_date, priority)
+                st.success(f"✅ タスク「{title}」を追加しました！")
+                st.rerun()
+            else:
+                st.error("タスクタイトルは必須です。")
+
+def display_quick_add_recurring_form():
+    """クイック定期タスク追加フォーム"""
+    with st.form("quick_add_recurring_form"):
+        col1, col2 = st.columns([3, 1])
+
+        with col1:
+            title = st.text_input("定期タスクタイトル", placeholder="例：毎日ランニング", key="quick_recurring_title")
+
+        with col2:
+            priority = st.selectbox("優先度", [1, 2, 3], format_func=lambda x: ["低", "中", "高"][x-1], key="quick_recurring_priority")
+
+        col3, col4, col5 = st.columns(3)
+        with col3:
+            frequency = st.selectbox("頻度", ["daily", "weekly", "monthly"],
+                                   format_func=lambda x: {"daily": "毎日", "weekly": "毎週", "monthly": "毎月"}[x],
+                                   key="quick_recurring_freq")
+
+        with col4:
+            interval = st.number_input("間隔", min_value=1, value=1, key="quick_recurring_interval")
+
+        with col5:
+            start_date = st.date_input("開始日", value=date.today(), key="quick_recurring_start")
+
+        description = st.text_input("説明（任意）", placeholder="詳細説明", key="quick_recurring_desc")
+
+        submitted = st.form_submit_button("🔄 定期タスクを追加", type="primary")
+
+        if submitted:
+            if title:
+                recurring_ops = RecurringTaskOperations()
+                task_id = recurring_ops.create_recurring_task(title, description, frequency, priority, start_date, interval)
+                st.success(f"✅ 定期タスク「{title}」を追加しました！")
+                st.rerun()
+            else:
+                st.error("タスクタイトルは必須です。")
 
 def main():
     st.set_page_config(

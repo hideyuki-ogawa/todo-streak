@@ -492,7 +492,7 @@ def display_completed_tasks(task_ops: TaskOperations, recurring_ops: RecurringTa
     completed_tasks = [t for t in task_ops.get_all_tasks() if t["status"] == "completed"]
 
     # 完了済み定期タスクログ（最近30日分）
-    from datetime import timedelta
+    from datetime import date, timedelta
     today = date.today()
     start_date = today - timedelta(days=30)
 

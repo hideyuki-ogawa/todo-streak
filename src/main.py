@@ -3,6 +3,7 @@ from datetime import datetime, date
 from task_operations import TaskOperations
 from recurring_task_operations import RecurringTaskOperations
 from streak_calculator import StreakCalculator
+from dashboard import Dashboard
 
 def create_task_form(task_ops: TaskOperations):
     """期限付きタスクの作成フォーム"""
@@ -264,6 +265,102 @@ def show_task_details(task, streak_calc: StreakCalculator):
         else:
             st.info("今月の実行記録がありません。")
 
+def display_dashboard(dashboard: Dashboard):
+    """統合ダッシュボードを表示"""
+    st.header("🎯 今日のタスク")
+
+    # クイック統計
+    stats = dashboard.get_quick_stats()
+    summary = dashboard.get_task_count_summary()
+
+    # サマリーカード
+    col1, col2, col3, col4 = st.columns(4)
+    with col1:
+        st.metric("未完了タスク", stats["total_pending_tasks"])
+    with col2:
+        st.metric("今日のタスク", summary["total_count"])
+    with col3:
+        st.metric("今週完了率", f"{stats['completion_rate_this_week']:.1%}")
+    with col4:
+        st.metric("現在ストリーク", f"{stats['current_streak']}日")
+
+    # 今日のタスク一覧
+    todays_tasks = dashboard.get_todays_tasks()
+
+    if not todays_tasks:
+        st.success("🎉 今日のタスクはすべて完了しました！")
+        return
+
+    st.subheader("📋 実行待ちタスク")
+
+    # タスクを優先度別にグループ表示
+    overdue_tasks = [t for t in todays_tasks if t["task_type"] == "overdue"]
+    due_today_tasks = [t for t in todays_tasks if t["task_type"] == "due_today"]
+    recurring_tasks = [t for t in todays_tasks if t["task_type"] == "recurring"]
+
+    # 期限切れタスク（最優先）
+    if overdue_tasks:
+        st.error("⚠️ 期限切れタスク")
+        for task in overdue_tasks:
+            display_dashboard_task(task, dashboard)
+
+    # 今日締切タスク
+    if due_today_tasks:
+        st.warning("📅 今日締切のタスク")
+        for task in due_today_tasks:
+            display_dashboard_task(task, dashboard)
+
+    # 定期タスク
+    if recurring_tasks:
+        st.info("🔄 今日実行すべき定期タスク")
+        for task in recurring_tasks:
+            display_dashboard_task(task, dashboard)
+
+def display_dashboard_task(task: dict, dashboard: Dashboard):
+    """ダッシュボード用タスク表示"""
+    with st.container():
+        col1, col2, col3 = st.columns([4, 1, 1])
+
+        with col1:
+            # タスクタイトルと詳細
+            priority_emoji = {1: "🟢", 2: "🟡", 3: "🔴"}
+            priority_name = {1: "低", 2: "中", 3: "高"}
+
+            if task["task_type"] == "recurring":
+                st.write(f"**{task['title']}**")
+                if task.get("description"):
+                    st.write(f"　{task['description']}")
+                frequency_text = {"daily": "毎日", "weekly": "毎週", "monthly": "毎月"}[task["frequency"]]
+                st.write(f"🔄 {frequency_text}")
+            else:
+                priority = task.get("priority", 1)
+                st.write(f"{priority_emoji[priority]} **{task['title']}**")
+                if task.get("description"):
+                    st.write(f"　{task['description']}")
+                st.write(f"📅 期限: {task['due_date']} | 優先度: {priority_name[priority]}")
+
+        with col2:
+            # ステータス表示
+            if task["task_type"] == "recurring":
+                st.write("🔄 定期")
+            elif task["task_type"] == "overdue":
+                st.error("⚠️ 期限切れ")
+            else:
+                st.write("📅 今日締切")
+
+        with col3:
+            # アクションボタン
+            if task["task_type"] == "recurring":
+                if st.button("完了", key=f"complete_dash_{task['log_id']}", type="primary"):
+                    dashboard.mark_recurring_task_completed(task["log_id"])
+                    st.rerun()
+            else:
+                if st.button("完了", key=f"complete_dash_{task['id']}", type="primary"):
+                    dashboard.mark_task_completed(task["id"], task["task_type"])
+                    st.rerun()
+
+        st.divider()
+
 def main():
     st.set_page_config(
         page_title="Todoアプリ",
@@ -276,15 +373,20 @@ def main():
     # サイドバーでページ選択
     page = st.sidebar.selectbox(
         "ページを選択",
-        ["期限付きタスク", "定期タスク"]
+        ["ダッシュボード", "期限付きタスク", "定期タスク"]
     )
 
     # データベース初期化
     task_ops = TaskOperations()
     recurring_ops = RecurringTaskOperations()
     streak_calc = StreakCalculator()
+    dashboard = Dashboard()
 
-    if page == "期限付きタスク":
+    if page == "ダッシュボード":
+        st.header("📊 ダッシュボード")
+        display_dashboard(dashboard)
+
+    elif page == "期限付きタスク":
         st.header("📅 期限付きタスク")
 
         # タスク作成フォーム

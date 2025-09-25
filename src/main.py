@@ -417,7 +417,7 @@ def display_quick_add_recurring_form():
             title = st.text_input("定期タスクタイトル", placeholder="例：毎日ランニング", key="quick_recurring_title")
 
         with col2:
-            priority = st.selectbox("優先度", [1, 2, 3], format_func=lambda x: ["低", "中", "高"][x-1], key="quick_recurring_priority")
+            st.write("")  # スペース調整
 
         col3, col4, col5 = st.columns(3)
         with col3:
@@ -438,11 +438,222 @@ def display_quick_add_recurring_form():
         if submitted:
             if title:
                 recurring_ops = RecurringTaskOperations()
-                task_id = recurring_ops.create_recurring_task(title, description, frequency, priority, start_date, interval)
+                task_id = recurring_ops.create_recurring_task(title, description, frequency, interval, start_date)
                 st.success(f"✅ 定期タスク「{title}」を追加しました！")
                 st.rerun()
             else:
                 st.error("タスクタイトルは必須です。")
+
+def display_task_management():
+    """統合タスク管理画面"""
+    st.header("📋 タスク管理")
+
+    # タブ作成
+    tab1, tab2, tab3 = st.tabs(["📅 期限付きタスク", "🔄 定期タスク", "✅ 完了済みタスク"])
+
+    # データベース接続
+    task_ops = TaskOperations()
+    recurring_ops = RecurringTaskOperations()
+
+    with tab1:
+        st.subheader("期限付きタスク")
+        # 期限付きタスク作成フォーム
+        create_task_form(task_ops)
+        st.divider()
+        # 期限付きタスク一覧
+        display_task_list(task_ops)
+
+    with tab2:
+        st.subheader("定期タスク")
+        # 定期タスク作成フォーム
+        create_recurring_task_form(recurring_ops)
+        st.divider()
+        # 定期タスク一覧
+        streak_calc = StreakCalculator()
+        display_recurring_task_list(recurring_ops, streak_calc)
+
+    with tab3:
+        st.subheader("完了済みタスク")
+        display_completed_tasks(task_ops, recurring_ops)
+
+def display_completed_tasks(task_ops: TaskOperations, recurring_ops: RecurringTaskOperations):
+    """完了済みタスク一覧表示"""
+    # 完了済み期限付きタスク
+    completed_tasks = [t for t in task_ops.get_all_tasks() if t["status"] == "completed"]
+
+    # 完了済み定期タスクログ（最近30日分）
+    from datetime import timedelta
+    today = date.today()
+    start_date = today - timedelta(days=30)
+
+    all_recurring = recurring_ops.get_all_recurring_tasks()
+    completed_recurring_logs = []
+
+    for task in all_recurring:
+        logs = recurring_ops.get_task_logs_for_task(task['id'], start_date, today)
+        completed_logs = [log for log in logs if log['status'] == 'completed']
+        for log in completed_logs:
+            log_data = dict(log)
+            log_data['task_title'] = task['title']
+            log_data['task_type'] = 'recurring'
+            completed_recurring_logs.append(log_data)
+
+    if not completed_tasks and not completed_recurring_logs:
+        st.info("完了済みタスクがありません。")
+        return
+
+    # 完了済みタスクを日付でソート
+    all_completed = []
+
+    # 期限付きタスクを追加
+    for task in completed_tasks:
+        task_data = dict(task)
+        task_data['task_type'] = 'deadline'
+        task_data['completed_date'] = task.get('updated_at', task['created_at'])
+        all_completed.append(task_data)
+
+    # 定期タスクログを追加
+    for log in completed_recurring_logs:
+        log['completed_date'] = log['completed_at'] if log.get('completed_at') else log['date']
+        all_completed.append(log)
+
+    # 日付でソート（新しい順）
+    all_completed.sort(key=lambda x: x['completed_date'], reverse=True)
+
+    st.write(f"📊 **完了済みタスク数**: {len(all_completed)}件 (最近30日分)")
+
+    for task in all_completed:
+        with st.container():
+            col1, col2, col3 = st.columns([4, 1, 1])
+
+            with col1:
+                if task['task_type'] == 'deadline':
+                    st.write(f"📅 **{task['title']}**")
+                    if task.get('description'):
+                        st.write(f"　{task['description']}")
+                else:
+                    st.write(f"🔄 **{task['task_title']}**")
+
+            with col2:
+                completed_date = task['completed_date'][:10] if isinstance(task['completed_date'], str) else str(task['completed_date'])
+                st.write(f"完了日: {completed_date}")
+
+            with col3:
+                task_type_text = "期限付き" if task['task_type'] == 'deadline' else "定期"
+                st.write(f"種類: {task_type_text}")
+
+            st.divider()
+
+def display_analytics():
+    """統計・分析画面"""
+    st.header("📊 統計・分析")
+
+    recurring_ops = RecurringTaskOperations()
+    streak_calc = StreakCalculator()
+
+    # アクティブな定期タスクを取得
+    active_tasks = recurring_ops.get_active_recurring_tasks()
+
+    if not active_tasks:
+        st.info("統計を表示するには、定期タスクを作成してください。")
+        return
+
+    # タスク選択
+    task_titles = [f"{task['title']} (ID: {task['id']})" for task in active_tasks]
+    selected_index = st.selectbox("統計を表示するタスクを選択", range(len(task_titles)), format_func=lambda x: task_titles[x])
+    selected_task = active_tasks[selected_index]
+
+    task_id = selected_task['id']
+
+    # 統計情報を取得
+    current_streak = streak_calc.calculate_current_streak(task_id)
+    longest_streak = streak_calc.calculate_longest_streak(task_id)
+    monthly_stats = streak_calc.get_monthly_stats(task_id)
+    calendar_data = streak_calc.get_calendar_data(task_id)
+
+    # メトリクス表示
+    col1, col2, col3, col4 = st.columns(4)
+    with col1:
+        st.metric("🔥 現在のストリーク", f"{current_streak}日")
+    with col2:
+        st.metric("🏆 過去最高ストリーク", f"{longest_streak}日")
+    with col3:
+        completion_rate = monthly_stats.get('completion_rate', 0)
+        st.metric("📈 今月の達成率", f"{completion_rate:.1%}")
+    with col4:
+        total_completed = monthly_stats.get('completed_count', 0)
+        st.metric("✅ 今月の完了回数", f"{total_completed}回")
+
+    st.divider()
+
+    # 詳細統計をタブで表示
+    tab1, tab2, tab3 = st.tabs(["📈 ストリーク推移", "📅 実行履歴", "📊 詳細統計"])
+
+    with tab1:
+        st.subheader("ストリーク推移")
+        history = streak_calc.get_streak_history(task_id)
+        if history:
+            st.write("**過去のストリーク記録:**")
+            for i, streak_data in enumerate(history[-10:], 1):  # 最新10件表示
+                start_date = streak_data['start_date']
+                end_date = streak_data['end_date']
+                length = streak_data['length']
+                st.write(f"{i}. {start_date} ～ {end_date}: **{length}日間**")
+        else:
+            st.info("ストリーク履歴がありません。")
+
+    with tab2:
+        st.subheader("実行履歴")
+        if calendar_data:
+            st.write("**最近の実行記録**（◯: 完了, ◯: 部分完了, ×: 未完了）:")
+
+            # 最近30日分表示
+            from datetime import timedelta
+            today = date.today()
+
+            for i in range(29, -1, -1):  # 30日前から今日まで
+                day = today - timedelta(days=i)
+                day_str = day.strftime('%Y-%m-%d')
+
+                if day_str in calendar_data:
+                    status = calendar_data[day_str]
+                    if status == 'completed':
+                        status_emoji = "✅"
+                        status_text = "完了"
+                    elif status == 'partial':
+                        status_emoji = "🔶"
+                        status_text = "部分完了"
+                    else:
+                        status_emoji = "❌"
+                        status_text = "未実行"
+                else:
+                    status_emoji = "⚪"
+                    status_text = "未設定"
+
+                st.write(f"{day.strftime('%m/%d (%a)')}: {status_emoji} {status_text}")
+
+        else:
+            st.info("実行履歴がありません。")
+
+    with tab3:
+        st.subheader("詳細統計")
+
+        # 月間統計表示
+        if monthly_stats:
+            st.write("**今月の詳細統計:**")
+            st.write(f"- 対象日数: {monthly_stats.get('target_days', 0)}日")
+            st.write(f"- 完了日数: {monthly_stats.get('completed_count', 0)}日")
+            st.write(f"- 部分完了: {monthly_stats.get('partial_count', 0)}日")
+            st.write(f"- 未実行: {monthly_stats.get('missed_count', 0)}日")
+            st.write(f"- 達成率: {monthly_stats.get('completion_rate', 0):.1%}")
+        else:
+            st.info("今月の統計データがありません。")
+
+        # 曜日別統計（簡易版）
+        st.write("**参考情報:**")
+        st.write(f"- タスク開始日: {selected_task.get('start_date', '未設定')}")
+        st.write(f"- 頻度: {selected_task.get('frequency', 'daily')}")
+        st.write(f"- 間隔: {selected_task.get('frequency_value', 1)}")
 
 def main():
     st.set_page_config(
@@ -456,36 +667,20 @@ def main():
     # サイドバーでページ選択
     page = st.sidebar.selectbox(
         "ページを選択",
-        ["ダッシュボード", "期限付きタスク", "定期タスク"]
+        ["🎯 ダッシュボード", "📋 タスク管理", "📊 統計・分析"]
     )
 
     # データベース初期化
-    task_ops = TaskOperations()
-    recurring_ops = RecurringTaskOperations()
-    streak_calc = StreakCalculator()
     dashboard = Dashboard()
 
-    if page == "ダッシュボード":
-        st.header("📊 ダッシュボード")
+    if page == "🎯 ダッシュボード":
         display_dashboard(dashboard)
 
-    elif page == "期限付きタスク":
-        st.header("📅 期限付きタスク")
+    elif page == "📋 タスク管理":
+        display_task_management()
 
-        # タスク作成フォーム
-        create_task_form(task_ops)
-
-        # タスク一覧表示
-        display_task_list(task_ops)
-
-    elif page == "定期タスク":
-        st.header("🔄 定期タスク")
-
-        # 定期タスク作成フォーム
-        create_recurring_task_form(recurring_ops)
-
-        # 定期タスク一覧表示
-        display_recurring_task_list(recurring_ops, streak_calc)
+    elif page == "📊 統計・分析":
+        display_analytics()
 
 if __name__ == "__main__":
     main()
